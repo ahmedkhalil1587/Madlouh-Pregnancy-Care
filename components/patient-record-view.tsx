@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { HeartPulse, LockKeyhole, TriangleAlert } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { investigations } from "@/lib/investigations";
+import { investigations, testInPackage } from "@/lib/investigations";
 
 export type Pregnancy = Record<string, string | number | null> & {
   id: number; patientName: string; medicalRecordNumber: string; estimatedDueDate: string; eddUltrasound?: string | null; lastMenstrualPeriod: string;
@@ -77,32 +77,27 @@ export function FileList({ files, title }: { files: Attachment[]; title: string 
   return <div className="file-list"><small>{title}</small><div>{files.map((f) => <a key={f.id} href={`/api/attachments?id=${f.id}`} target="_blank" rel="noopener noreferrer">
     <span>{f.contentType === "application/pdf" ? "PDF" : "IMG"}</span>{f.filename}<em>{fileSize(f.size)}</em>{f.resultDate && <em>{formatDate(f.resultDate)}</em>}{(f.tests || []).length > 0 && <b className="file-tests">{f.tests.join(" · ")}</b>}</a>)}</div></div>;
 }
-export function TestPicker({ required = false }: { required?: boolean }) {
+export function TestPicker({ required = false, files = [], progress }: { required?: boolean; files?: Attachment[]; progress?: PackageProgress | null }) {
+  const doneOn = (en: string) => files.find((f) => (f.tests || []).includes(en));
   return <fieldset className="test-picker"><legend>التحاليل التي تمت (الموجودة في الملف){required && " *"}</legend>
-    <div>{investigations.map(([en, ar]) => <label key={en}><input type="checkbox" name="tests" value={en} /><span>{en}<small>{ar}</small></span></label>)}</div></fieldset>;
+    <div>{investigations.map(([en, ar]) => {
+      const done = doneOn(en); const outside = !done && !!progress && !testInPackage(en, progress.items);
+      return <label key={en} className={done ? "test done" : outside ? "test off" : "test"}><input type="checkbox" name="tests" value={en} disabled={!!done || outside} />
+        <span>{en}<small>{ar}</small></span>{done ? <b>✓ تم{done.resultDate ? ` · ${done.resultDate.split("-").reverse().join("/")}` : ""}</b> : outside ? <b>غير مشمول</b> : <b className="todo">متبقي</b>}</label>;
+    })}</div></fieldset>;
 }
 export const FILE_ACCEPT = "application/pdf,image/jpeg,image/png,image/webp";
 
-export function LabSection({ pregnancyId, labs, files = [], canAdd = false, run, upload, saving = false }: { pregnancyId: number; labs: LabResult[]; files?: Attachment[]; canAdd?: boolean; run?: Function; upload?: (files: File[], tests: string[], resultDate: string) => Promise<boolean>; saving?: boolean }) {
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    run?.("/api/labs", { ...Object.fromEntries(new FormData(e.currentTarget).entries()), pregnancyId }, "تم حفظ نتيجة التحليل وقفلها نهائيًا", e.currentTarget);
-  };
+export function LabSection({ pregnancyId, labs, files = [], progress, canAdd = false, upload, saving = false }: { pregnancyId: number; labs: LabResult[]; files?: Attachment[]; progress?: PackageProgress | null; canAdd?: boolean; upload?: (files: File[], tests: string[], resultDate: string) => Promise<boolean>; saving?: boolean }) {
   return <section className="timeline lab-section">
     <div className="section-heading"><div><h2>نتائج التحاليل - LAB RESULTS</h2><p>كل نتيجة جديدة تُضاف دون حذف النتائج السابقة</p></div><Badge variant="secondary">{labs.length} نتيجة</Badge></div>
-    {canAdd && <form className="lab-form" onSubmit={submit}>
-      <label className="field"><span>التحليل - Investigation *</span><select name="investigation" required>{investigations.map(([en, ar]) => <option value={en} key={en}>{en} - {ar}</option>)}</select></label>
-      <label className="field"><span>النتيجة - Examination *</span><input name="examination" required /></label>
-      <label className="field"><span>التاريخ - Date DD/MM/YY *</span><input name="resultDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label>
-      <button className="primary" disabled={saving}><LockKeyhole />حفظ النتيجة</button>
-    </form>}
     {canAdd && upload && <form className="lab-form upload-form" onSubmit={async (e) => { e.preventDefault(); const form = e.currentTarget; const fd = new FormData(form);
       const picked = Array.from(form.querySelector<HTMLInputElement>("input[type=file]")?.files || []); const tests = fd.getAll("tests").map(String);
       if (!picked.length) return; if (!tests.length) { window.alert("اختاري التحاليل التي تمت في هذا الملف"); return; }
       if (await upload(picked, tests, String(fd.get("resultDate") || ""))) form.reset(); }}>
       <label className="field"><span>ملف نتائج التحاليل (PDF أو صورة، حتى 10 ميجابايت) *</span><input type="file" name="files" accept={FILE_ACCEPT} multiple required /></label>
       <label className="field"><span>تاريخ النتائج *</span><input name="resultDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label>
-      <TestPicker required />
+      <TestPicker required files={files} progress={progress} />
       <button className="primary" disabled={saving}>رفع الملف</button>
     </form>}
     {files.length > 0 && <FileList files={files} title="كل ملفات التحاليل المرفقة بهذا الملف" />}
@@ -131,6 +126,6 @@ export function PatientRecord({ pregnancy, visits, labs, progress, files = [], c
       <div className="visit-slots">{Array.from({ length: slots }, (_, index) => { const item = monthlyVisits.find((v) => v.visitNumber === index + 1); return item ? <VisitCard key={item.id} visit={item} progress={progress} files={files.filter((f) => f.visitId === item.id)} /> : <div className="empty-visit" key={index}><span>{index + 1}</span><div><b>VISIT {index + 1} - الزيارة {index + 1}</b><small>بانتظار إضافة الطبيب - Not entered yet</small></div><LockKeyhole /></div>; })}</div>
     </section>
     {emergencyVisits.length > 0 && <section className="timeline emergency-list"><div className="section-heading"><div><h2>زيارات الطوارئ - Emergency Visits</h2><p>سجل إضافي مستقل لا يستهلك من زيارات الباقة</p></div><Badge variant="destructive">{emergencyVisits.length}</Badge></div>{emergencyVisits.map((v) => <VisitCard key={v.id} visit={v} files={files.filter((f) => f.visitId === v.id)} />)}</section>}
-    <LabSection pregnancyId={pregnancy.id} labs={labs} files={files} />
+    <LabSection pregnancyId={pregnancy.id} labs={labs} files={files} progress={progress} />
   </div>;
 }

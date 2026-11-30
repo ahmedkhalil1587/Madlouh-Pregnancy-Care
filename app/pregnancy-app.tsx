@@ -106,9 +106,9 @@ export default function PregnancyApp({ authName }: { authName: string }) {
             <PackagePicker pregnancyId={selected.id} current={progress} catalog={catalog} run={run} saving={saving} key={`pk${selected.id}`} />
             <Tabs defaultValue="timeline" dir="rtl" key={selected.id}><TabsList className="record-tabs"><TabsTrigger value="timeline">سجل الزيارات</TabsTrigger><TabsTrigger value="labs">نتائج التحاليل</TabsTrigger><TabsTrigger value="monthly">زيارة متابعة</TabsTrigger><TabsTrigger value="emergency">زيارة طوارئ</TabsTrigger></TabsList>
               <TabsContent value="timeline"><PatientRecord pregnancy={selected} visits={selectedVisits} labs={selectedLabs} progress={progress} files={selectedFiles} compact /></TabsContent>
-              <TabsContent value="labs"><LabSection pregnancyId={selected.id} labs={selectedLabs} files={selectedFiles} canAdd run={run} upload={(f, tests, resultDate) => uploadOnly(selected.id, f, { tests, resultDate })} saving={saving} /></TabsContent>
-              <TabsContent value="monthly"><VisitForm pregnancyId={selected.id} type="monthly" visitNumber={selectedVisits.filter((v) => v.visitType === "monthly").length + 1} progress={progress} run={run} saving={saving} /></TabsContent>
-              <TabsContent value="emergency"><VisitForm pregnancyId={selected.id} type="emergency" run={run} saving={saving} /></TabsContent>
+              <TabsContent value="labs"><LabSection pregnancyId={selected.id} labs={selectedLabs} files={selectedFiles} progress={progress} canAdd upload={(f, tests, resultDate) => uploadOnly(selected.id, f, { tests, resultDate })} saving={saving} /></TabsContent>
+              <TabsContent value="monthly"><VisitForm pregnancyId={selected.id} type="monthly" visitNumber={selectedVisits.filter((v) => v.visitType === "monthly").length + 1} progress={progress} files={selectedFiles} run={run} saving={saving} /></TabsContent>
+              <TabsContent value="emergency"><VisitForm pregnancyId={selected.id} type="emergency" progress={progress} files={selectedFiles} run={run} saving={saving} /></TabsContent>
             </Tabs>
           </section>}
         </div>
@@ -157,7 +157,7 @@ function PregnancyForm({ run, saving, catalog }: { run: Function; saving: boolea
   </form>;
 }
 
-function VisitForm({ pregnancyId, type, visitNumber = 0, progress, run, saving }: { pregnancyId: number; type: "monthly" | "emergency"; visitNumber?: number; progress?: PackageProgress | null; run: Function; saving: boolean }) {
+function VisitForm({ pregnancyId, type, visitNumber = 0, progress, files = [], run, saving }: { files?: Attachment[]; pregnancyId: number; type: "monthly" | "emergency"; visitNumber?: number; progress?: PackageProgress | null; run: Function; saving: boolean }) {
   const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); if (pickedFiles(e.currentTarget).length && !new FormData(e.currentTarget).getAll("tests").length) { window.alert("اختاري التحاليل التي تمت في الملف المرفق قبل الحفظ"); return; } const services = Array.from(e.currentTarget.querySelectorAll<HTMLInputElement>("input[name=svc]:checked")).map((i) => i.value); run("/api/visits", { ...collect(e.currentTarget), pregnancyId, visitType: type, services }, "تم حفظ الزيارة وقفلها نهائيًا", e.currentTarget, pickedFiles(e.currentTarget), pickedMeta(e.currentTarget, String(new FormData(e.currentTarget).get("visitDate") || ""))); };
   const limit = progress?.visitsTotal || 10;
   if (type === "monthly" && visitNumber > limit) return <div className="empty"><ShieldCheck /><h3>{progress ? `اكتملت زيارات ${progress.nameAr}` : "اكتملت الزيارات العشر"}</h3><p>لا يمكن حذف أو استبدال أي زيارة محفوظة. ما زال بالإمكان إضافة زيارات الطوارئ ونتائج التحاليل.</p></div>;
@@ -170,7 +170,7 @@ function VisitForm({ pregnancyId, type, visitNumber = 0, progress, run, saving }
           <span dir="ltr">{i.name}</span><b>{isVisit ? "تُحسب تلقائيًا" : `متبقي ${Math.max(0, left)} من ${i.qty}`}</b></label>; })}</div></FieldSet>}
     <FieldSet title="موعد الولادة وملف التحاليل"><Input name="eddUltrasound" label="موعد الولادة حسب السونار - EDD (US)" type="date" />
       <label className="field full"><span>إرفاق ملف التحاليل (PDF أو صورة، حتى 10 ميجابايت، حتى 5 ملفات)</span><input type="file" name="files" accept={FILE_ACCEPT} multiple /></label>
-      <div className="full"><TestPicker /></div></FieldSet>
+      <div className="full"><TestPicker files={files} progress={progress} /></div></FieldSet>
     <LockNote /><button className={type === "emergency" ? "primary danger wide" : "primary wide"} disabled={saving}><LockKeyhole />{saving ? "جارٍ الحفظ…" : "حفظ الزيارة وقفلها"}</button>
   </form>;
 }

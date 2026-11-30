@@ -234,3 +234,7 @@ button.kpi { cursor:pointer; } button.kpi:hover { background:#faf6fb; }
 .file-tests { font-weight:500; color:#59326f; font-size:.75rem; direction:ltr; }
 .lab-doc { color:#59326f; font-weight:600; text-decoration:underline; padding:4px 0; }
 .upload-form { grid-template-columns:2fr 1fr auto !important; } .upload-form .test-picker { grid-column:1/-1; order:3; } .upload-form .primary { grid-column:1/-1; order:4; justify-self:start; }
+.test-picker label.test { position:relative; } .test-picker label.test b { margin-inline-start:auto; font-size:.7rem; font-weight:600; border-radius:999px; padding:1px 8px; background:#e8f5ec; color:#1d6b3a; white-space:nowrap; }
+.test-picker label.test b.todo { background:#fdf3d9; color:#8a6a00; }
+.test-picker label.off b { background:#eee; color:#777; }
+.test-picker label.done, .test-picker label.off { opacity:.6; cursor:not-allowed; } .test-picker label.done input, .test-picker label.off input { cursor:not-allowed; }

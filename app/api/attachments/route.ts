@@ -1,7 +1,9 @@
 import { env } from "cloudflare:workers";
 import { getD1 } from "@/db/raw";
 import { investigations } from "@/lib/investigations";
-import { MAX_FILES_PER_UPLOAD, MAX_FILE_BYTES, sniffType } from "@/lib/attachments";
+import { MAX_FILES_PER_UPLOAD, MAX_FILE_BYTES, loadAttachments, sniffType } from "@/lib/attachments";
+import { loadProgress } from "@/lib/packages";
+import { testInPackage } from "@/lib/investigations";
 import { currentAppUser, clean, intValue, jsonError } from "../_shared";
 
 /** رفع ملفات (تحاليل) على ملف حمل — للطبيبة المسؤولة فقط. الملفات لا تُحذف ولا تُستبدل. */
@@ -23,6 +25,13 @@ export async function POST(request: Request) {
   const files = form.getAll("files").filter((f): f is File => typeof f !== "string" && f.size > 0);
   if (!files.length) return jsonError("اختاري ملفًا للرفع");
   if (!tests.length) return jsonError("اختاري التحاليل التي تمت في هذا الملف");
+  // كل تحليل يُدخل مرة واحدة فقط، ويجب أن يكون ضمن باقة المريضة
+  const done = new Set((await loadAttachments([pregnancyId])).flatMap((a) => a.tests));
+  const progress = (await loadProgress([pregnancyId]))[pregnancyId];
+  for (const t of tests) {
+    if (done.has(t)) return jsonError(`التحليل «${t}» أُدخل من قبل ولا يمكن إدخاله مرة أخرى`, 409);
+    if (progress && !testInPackage(t, progress.items)) return jsonError(`التحليل «${t}» غير مشمول في ${progress.nameAr}`, 409);
+  }
   if (files.length > MAX_FILES_PER_UPLOAD) return jsonError(`الحد الأقصى ${MAX_FILES_PER_UPLOAD} ملفات في المرة الواحدة`);
   const saved: string[] = [];
   for (const file of files) {
