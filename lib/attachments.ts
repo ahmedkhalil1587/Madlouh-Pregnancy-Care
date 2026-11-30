@@ -13,11 +13,12 @@ export function sniffType(bytes: Uint8Array): string | null {
   return null;
 }
 
-export type AttachmentRow = { id: number; pregnancyId: number; visitId: number | null; filename: string; contentType: string; size: number; createdAt: string };
+export type AttachmentRow = { id: number; pregnancyId: number; visitId: number | null; filename: string; contentType: string; size: number; createdAt: string; tests: string[]; resultDate: string | null };
 
 export async function loadAttachments(pregnancyIds: number[]): Promise<AttachmentRow[]> {
   if (!pregnancyIds.length) return [];
   const ph = pregnancyIds.map(() => "?").join(",");
-  return (await getD1().prepare(`SELECT id, pregnancy_id as pregnancyId, visit_id as visitId, filename, content_type as contentType, size, created_at as createdAt
-    FROM attachments WHERE pregnancy_id IN (${ph}) ORDER BY id DESC`).bind(...pregnancyIds).all()).results as AttachmentRow[];
+  const rows = (await getD1().prepare(`SELECT id, pregnancy_id as pregnancyId, visit_id as visitId, filename, content_type as contentType, size, created_at as createdAt, tests, result_date as resultDate
+    FROM attachments WHERE pregnancy_id IN (${ph}) ORDER BY COALESCE(result_date, created_at) DESC, id DESC`).bind(...pregnancyIds).all()).results as (Omit<AttachmentRow, "tests"> & { tests: string | null })[];
+  return rows.map((r) => ({ ...r, tests: (() => { try { return JSON.parse(r.tests || "[]") as string[]; } catch { return []; } })() }));
 }

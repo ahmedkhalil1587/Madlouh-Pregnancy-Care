@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
 import { getD1 } from "@/db/raw";
+import { investigations } from "@/lib/investigations";
 import { MAX_FILES_PER_UPLOAD, MAX_FILE_BYTES, sniffType } from "@/lib/attachments";
-import { currentAppUser, intValue, jsonError } from "../_shared";
+import { currentAppUser, clean, intValue, jsonError } from "../_shared";
 
 /** رفع ملفات (تحاليل) على ملف حمل — للطبيبة المسؤولة فقط. الملفات لا تُحذف ولا تُستبدل. */
 export async function POST(request: Request) {
@@ -15,8 +16,13 @@ export async function POST(request: Request) {
   const owns = await db.prepare("SELECT id FROM pregnancies WHERE id = ? AND doctor_user_id = ?").bind(pregnancyId, auth.userId).first();
   if (!owns) return jsonError("ملف الحمل غير موجود", 404);
   if (visitId && !(await db.prepare("SELECT id FROM visits WHERE id = ? AND pregnancy_id = ?").bind(visitId, pregnancyId).first())) return jsonError("الزيارة غير موجودة", 404);
+  const known = new Set<string>(investigations.map(([en]) => en));
+  const tests = [...new Set(form.getAll("tests").map(String).filter((t) => known.has(t)))];
+  const rawDate = clean(form.get("resultDate"), 20);
+  const resultDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
   const files = form.getAll("files").filter((f): f is File => typeof f !== "string" && f.size > 0);
   if (!files.length) return jsonError("اختاري ملفًا للرفع");
+  if (!tests.length) return jsonError("اختاري التحاليل التي تمت في هذا الملف");
   if (files.length > MAX_FILES_PER_UPLOAD) return jsonError(`الحد الأقصى ${MAX_FILES_PER_UPLOAD} ملفات في المرة الواحدة`);
   const saved: string[] = [];
   for (const file of files) {
@@ -26,8 +32,8 @@ export async function POST(request: Request) {
     if (!type) return jsonError(`الملف «${file.name}» غير مدعوم. المسموح: PDF أو صورة (JPG / PNG / WEBP)`);
     const key = `pregnancies/${pregnancyId}/${crypto.randomUUID()}`;
     await env.BUCKET.put(key, bytes, { httpMetadata: { contentType: type } });
-    await db.prepare("INSERT INTO attachments (pregnancy_id, visit_id, filename, content_type, size, r2_key, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(pregnancyId, visitId, file.name.slice(0, 150), type, bytes.length, key, auth.userId, new Date().toISOString()).run();
+    await db.prepare("INSERT INTO attachments (pregnancy_id, visit_id, filename, content_type, size, r2_key, created_by, created_at, tests, result_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(pregnancyId, visitId, file.name.slice(0, 150), type, bytes.length, key, auth.userId, new Date().toISOString(), JSON.stringify(tests), resultDate).run();
     saved.push(file.name);
   }
   return Response.json({ ok: true, saved: saved.length });

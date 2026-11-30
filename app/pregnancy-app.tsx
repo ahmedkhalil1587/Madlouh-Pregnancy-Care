@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Baby, CalendarDays, ClipboardPlus, FolderOpen, HeartPulse, LockKeyhole, Plus, ShieldCheck, TriangleAlert, UserRound } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AppShell } from "@/components/app-shell";
-import { PatientRecord, RecordHeader, LabSection, FILE_ACCEPT, type Attachment, type PackageCatalogItem, type PackageProgress, type Pregnancy, type Visit, type LabResult } from "@/components/patient-record-view";
+import { PatientRecord, RecordHeader, LabSection, FILE_ACCEPT, TestPicker, type Attachment, type PackageCatalogItem, type PackageProgress, type Pregnancy, type Visit, type LabResult } from "@/components/patient-record-view";
 
 type Role = "doctor" | "patient" | "admin" | null;
 type Dashboard = { user: { displayName: string; email: string; role: Role }; pregnancies?: Pregnancy[]; visits?: Visit[]; labs?: LabResult[]; progress?: Record<number, PackageProgress | null>; attachments?: Attachment[]; packages?: PackageCatalogItem[] };
@@ -20,14 +20,19 @@ async function api(path: string, body?: Record<string, unknown>) {
 }
 
 function collect(form: HTMLFormElement) {
-  const fd = new FormData(form); fd.delete("files");
+  const fd = new FormData(form); fd.delete("files"); fd.delete("tests");
   return Object.fromEntries(fd.entries());
 }
 function pickedFiles(form: HTMLFormElement) {
   return Array.from(form.querySelector<HTMLInputElement>("input[type=file][name=files]")?.files || []);
 }
-async function uploadFiles(pregnancyId: number, visitId: number | null, files: File[]) {
+type UploadMeta = { tests: string[]; resultDate: string };
+function pickedMeta(form: HTMLFormElement, fallbackDate: string): UploadMeta {
+  return { tests: new FormData(form).getAll("tests").map(String), resultDate: fallbackDate };
+}
+async function uploadFiles(pregnancyId: number, visitId: number | null, files: File[], meta: UploadMeta) {
   const fd = new FormData(); fd.set("pregnancyId", String(pregnancyId)); if (visitId) fd.set("visitId", String(visitId));
+  meta.tests.forEach((t) => fd.append("tests", t)); if (meta.resultDate) fd.set("resultDate", meta.resultDate);
   files.forEach((f) => fd.append("files", f));
   const response = await fetch("/api/attachments", { method: "POST", body: fd });
   const out = await response.json().catch(() => ({})) as Record<string, unknown>;
@@ -51,22 +56,22 @@ export default function PregnancyApp({ authName }: { authName: string }) {
   };
   useEffect(() => { void load(); }, []);
 
-  const run = async (path: string, payload: Record<string, unknown>, success: string, form?: HTMLFormElement, files: File[] = []) => {
+  const run = async (path: string, payload: Record<string, unknown>, success: string, form?: HTMLFormElement, files: File[] = [], meta: UploadMeta = { tests: [], resultDate: "" }) => {
     setSaving(true); setError(""); setNotice("");
     try {
       const out = await api(path, payload);
       let message = success;
       if (files.length) {
-        try { await uploadFiles(Number(payload.pregnancyId), Number(out.visitId) || null, files); message += " · وتم رفع الملفات"; }
+        try { await uploadFiles(Number(payload.pregnancyId), Number(out.visitId) || null, files, meta); message += " · وتم رفع الملفات"; }
         catch (e) { setError(`تم حفظ الزيارة لكن تعذر رفع الملف: ${e instanceof Error ? e.message : ""}`); }
       }
       setNotice(message); form?.reset(); await load(); return true;
     } catch (e) { setError(e instanceof Error ? e.message : "تعذر الحفظ"); return false; }
     finally { setSaving(false); }
   };
-  const uploadOnly = async (pregnancyId: number, files: File[]) => {
+  const uploadOnly = async (pregnancyId: number, files: File[], meta: UploadMeta) => {
     setSaving(true); setError(""); setNotice("");
-    try { await uploadFiles(pregnancyId, null, files); setNotice("تم رفع ملف التحاليل وحفظه"); await load(); return true; }
+    try { await uploadFiles(pregnancyId, null, files, meta); setNotice("تم رفع ملف التحاليل وحفظه"); await load(); return true; }
     catch (e) { setError(e instanceof Error ? e.message : "تعذر رفع الملف"); return false; }
     finally { setSaving(false); }
   };
@@ -101,7 +106,7 @@ export default function PregnancyApp({ authName }: { authName: string }) {
             <PackagePicker pregnancyId={selected.id} current={progress} catalog={catalog} run={run} saving={saving} key={`pk${selected.id}`} />
             <Tabs defaultValue="timeline" dir="rtl" key={selected.id}><TabsList className="record-tabs"><TabsTrigger value="timeline">سجل الزيارات</TabsTrigger><TabsTrigger value="labs">نتائج التحاليل</TabsTrigger><TabsTrigger value="monthly">زيارة متابعة</TabsTrigger><TabsTrigger value="emergency">زيارة طوارئ</TabsTrigger></TabsList>
               <TabsContent value="timeline"><PatientRecord pregnancy={selected} visits={selectedVisits} labs={selectedLabs} progress={progress} files={selectedFiles} compact /></TabsContent>
-              <TabsContent value="labs"><LabSection pregnancyId={selected.id} labs={selectedLabs} files={selectedFiles} canAdd run={run} upload={(f) => uploadOnly(selected.id, f)} saving={saving} /></TabsContent>
+              <TabsContent value="labs"><LabSection pregnancyId={selected.id} labs={selectedLabs} files={selectedFiles} canAdd run={run} upload={(f, tests, resultDate) => uploadOnly(selected.id, f, { tests, resultDate })} saving={saving} /></TabsContent>
               <TabsContent value="monthly"><VisitForm pregnancyId={selected.id} type="monthly" visitNumber={selectedVisits.filter((v) => v.visitType === "monthly").length + 1} progress={progress} run={run} saving={saving} /></TabsContent>
               <TabsContent value="emergency"><VisitForm pregnancyId={selected.id} type="emergency" run={run} saving={saving} /></TabsContent>
             </Tabs>
@@ -153,7 +158,7 @@ function PregnancyForm({ run, saving, catalog }: { run: Function; saving: boolea
 }
 
 function VisitForm({ pregnancyId, type, visitNumber = 0, progress, run, saving }: { pregnancyId: number; type: "monthly" | "emergency"; visitNumber?: number; progress?: PackageProgress | null; run: Function; saving: boolean }) {
-  const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const services = Array.from(e.currentTarget.querySelectorAll<HTMLInputElement>("input[name=svc]:checked")).map((i) => i.value); run("/api/visits", { ...collect(e.currentTarget), pregnancyId, visitType: type, services }, "تم حفظ الزيارة وقفلها نهائيًا", e.currentTarget, pickedFiles(e.currentTarget)); };
+  const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); if (pickedFiles(e.currentTarget).length && !new FormData(e.currentTarget).getAll("tests").length) { window.alert("اختاري التحاليل التي تمت في الملف المرفق قبل الحفظ"); return; } const services = Array.from(e.currentTarget.querySelectorAll<HTMLInputElement>("input[name=svc]:checked")).map((i) => i.value); run("/api/visits", { ...collect(e.currentTarget), pregnancyId, visitType: type, services }, "تم حفظ الزيارة وقفلها نهائيًا", e.currentTarget, pickedFiles(e.currentTarget), pickedMeta(e.currentTarget, String(new FormData(e.currentTarget).get("visitDate") || ""))); };
   const limit = progress?.visitsTotal || 10;
   if (type === "monthly" && visitNumber > limit) return <div className="empty"><ShieldCheck /><h3>{progress ? `اكتملت زيارات ${progress.nameAr}` : "اكتملت الزيارات العشر"}</h3><p>لا يمكن حذف أو استبدال أي زيارة محفوظة. ما زال بالإمكان إضافة زيارات الطوارئ ونتائج التحاليل.</p></div>;
   return <form className="form-card inner" onSubmit={submit}><div className="form-title"><span className={type === "emergency" ? "danger-icon" : ""}>{type === "emergency" ? <TriangleAlert /> : <HeartPulse />}</span><div><h2>{type === "emergency" ? "زيارة طوارئ - Emergency Visit" : `الزيارة ${visitNumber} من 10 - VISIT ${visitNumber}`}</h2><p>تُضاف إلى الملف نفسه وتُقفل بعد الحفظ دون تغيير أي زيارة سابقة.</p></div></div>
@@ -164,7 +169,8 @@ function VisitForm({ pregnancyId, type, visitNumber = 0, progress, run, saving }
         return <label key={i.serviceCode} className={left <= 0 ? "svc off" : "svc"}><input type="checkbox" name="svc" value={i.serviceCode} defaultChecked={isVisit} disabled={isVisit || left <= 0} />
           <span dir="ltr">{i.name}</span><b>{isVisit ? "تُحسب تلقائيًا" : `متبقي ${Math.max(0, left)} من ${i.qty}`}</b></label>; })}</div></FieldSet>}
     <FieldSet title="موعد الولادة وملف التحاليل"><Input name="eddUltrasound" label="موعد الولادة حسب السونار - EDD (US)" type="date" />
-      <label className="field full"><span>إرفاق ملف التحاليل (PDF أو صورة، حتى 10 ميجابايت، حتى 5 ملفات)</span><input type="file" name="files" accept={FILE_ACCEPT} multiple /></label></FieldSet>
+      <label className="field full"><span>إرفاق ملف التحاليل (PDF أو صورة، حتى 10 ميجابايت، حتى 5 ملفات)</span><input type="file" name="files" accept={FILE_ACCEPT} multiple /></label>
+      <div className="full"><TestPicker /></div></FieldSet>
     <LockNote /><button className={type === "emergency" ? "primary danger wide" : "primary wide"} disabled={saving}><LockKeyhole />{saving ? "جارٍ الحفظ…" : "حفظ الزيارة وقفلها"}</button>
   </form>;
 }

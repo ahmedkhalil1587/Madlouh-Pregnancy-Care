@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { HeartPulse, LockKeyhole, TriangleAlert } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
+import { investigations } from "@/lib/investigations";
 
 export type Pregnancy = Record<string, string | number | null> & {
   id: number; patientName: string; medicalRecordNumber: string; estimatedDueDate: string; eddUltrasound?: string | null; lastMenstrualPeriod: string;
@@ -12,7 +13,7 @@ export type Pregnancy = Record<string, string | number | null> & {
 export type Visit = Record<string, string | number | string[] | null | undefined> & {
   id: number; pregnancyId: number; visitType: "monthly" | "emergency"; visitDate: string; gestationalWeek: number; visitNumber: number; services?: string[];
 };
-export type Attachment = { id: number; pregnancyId: number; visitId: number | null; filename: string; contentType: string; size: number; createdAt: string };
+export type Attachment = { id: number; pregnancyId: number; visitId: number | null; filename: string; contentType: string; size: number; createdAt: string; tests: string[]; resultDate: string | null };
 export type PackageProgress = {
   code: string; nameAr: string; nameEn: string; price: number; visitsTotal: number; visitsUsed: number;
   items: { serviceCode: string; name: string; qty: number; used: number }[];
@@ -37,13 +38,7 @@ export function PackageCard({ progress }: { progress?: PackageProgress | null })
 
 export type LabResult = { id: number; pregnancyId: number; investigation: string; examination: string; resultDate: string };
 
-export const investigations = [
-  ["BLOOD GROUP", "فصيلة الدم"], ["RH", "عامل ريسوس"], ["RUBELLA IgG", "مناعة الحصبة الألمانية"],
-  ["VDRL", "فحص الزهري"], ["HbsAg", "التهاب الكبد ب"], ["Toxoplasma IgG", "داء المقوسات"],
-  ["CBC 1", "صورة دم كاملة 1"], ["CBC 2", "صورة دم كاملة 2"], ["CBC 3", "صورة دم كاملة 3"],
-  ["BLOOD SUGAR 1", "سكر الدم 1"], ["BLOOD SUGAR 2", "سكر الدم 2"], ["BLOOD SUGAR 3", "سكر الدم 3"],
-  ["URINE ANALYSIS 1", "تحليل البول 1"], ["URINE ANALYSIS 2", "تحليل البول 2"], ["URINE ANALYSIS 3", "تحليل البول 3"],
-] as const;
+export { investigations };
 
 export function formatDate(value: string) {
   if (!value) return "—";
@@ -80,11 +75,15 @@ export function VisitCard({ visit: v, progress, files = [] }: { visit: Visit; pr
 function fileSize(n: number) { return n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`; }
 export function FileList({ files, title }: { files: Attachment[]; title: string }) {
   return <div className="file-list"><small>{title}</small><div>{files.map((f) => <a key={f.id} href={`/api/attachments?id=${f.id}`} target="_blank" rel="noopener noreferrer">
-    <span>{f.contentType === "application/pdf" ? "PDF" : "IMG"}</span>{f.filename}<em>{fileSize(f.size)}</em></a>)}</div></div>;
+    <span>{f.contentType === "application/pdf" ? "PDF" : "IMG"}</span>{f.filename}<em>{fileSize(f.size)}</em>{f.resultDate && <em>{formatDate(f.resultDate)}</em>}{(f.tests || []).length > 0 && <b className="file-tests">{f.tests.join(" · ")}</b>}</a>)}</div></div>;
+}
+export function TestPicker({ required = false }: { required?: boolean }) {
+  return <fieldset className="test-picker"><legend>التحاليل التي تمت (الموجودة في الملف){required && " *"}</legend>
+    <div>{investigations.map(([en, ar]) => <label key={en}><input type="checkbox" name="tests" value={en} /><span>{en}<small>{ar}</small></span></label>)}</div></fieldset>;
 }
 export const FILE_ACCEPT = "application/pdf,image/jpeg,image/png,image/webp";
 
-export function LabSection({ pregnancyId, labs, files = [], canAdd = false, run, upload, saving = false }: { pregnancyId: number; labs: LabResult[]; files?: Attachment[]; canAdd?: boolean; run?: Function; upload?: (files: File[]) => Promise<boolean>; saving?: boolean }) {
+export function LabSection({ pregnancyId, labs, files = [], canAdd = false, run, upload, saving = false }: { pregnancyId: number; labs: LabResult[]; files?: Attachment[]; canAdd?: boolean; run?: Function; upload?: (files: File[], tests: string[], resultDate: string) => Promise<boolean>; saving?: boolean }) {
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     run?.("/api/labs", { ...Object.fromEntries(new FormData(e.currentTarget).entries()), pregnancyId }, "تم حفظ نتيجة التحليل وقفلها نهائيًا", e.currentTarget);
@@ -97,17 +96,23 @@ export function LabSection({ pregnancyId, labs, files = [], canAdd = false, run,
       <label className="field"><span>التاريخ - Date DD/MM/YY *</span><input name="resultDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label>
       <button className="primary" disabled={saving}><LockKeyhole />حفظ النتيجة</button>
     </form>}
-    {canAdd && upload && <form className="lab-form upload-form" onSubmit={async (e) => { e.preventDefault(); const form = e.currentTarget; const picked = Array.from(form.querySelector<HTMLInputElement>("input[type=file]")?.files || []); if (picked.length && await upload(picked)) form.reset(); }}>
-      <label className="field"><span>رفع ملف التحاليل (PDF أو صورة، حتى 10 ميجابايت)</span><input type="file" name="files" accept={FILE_ACCEPT} multiple required /></label>
+    {canAdd && upload && <form className="lab-form upload-form" onSubmit={async (e) => { e.preventDefault(); const form = e.currentTarget; const fd = new FormData(form);
+      const picked = Array.from(form.querySelector<HTMLInputElement>("input[type=file]")?.files || []); const tests = fd.getAll("tests").map(String);
+      if (!picked.length) return; if (!tests.length) { window.alert("اختاري التحاليل التي تمت في هذا الملف"); return; }
+      if (await upload(picked, tests, String(fd.get("resultDate") || ""))) form.reset(); }}>
+      <label className="field"><span>ملف نتائج التحاليل (PDF أو صورة، حتى 10 ميجابايت) *</span><input type="file" name="files" accept={FILE_ACCEPT} multiple required /></label>
+      <label className="field"><span>تاريخ النتائج *</span><input name="resultDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label>
+      <TestPicker required />
       <button className="primary" disabled={saving}>رفع الملف</button>
     </form>}
     {files.length > 0 && <FileList files={files} title="كل ملفات التحاليل المرفقة بهذا الملف" />}
     <div className="lab-table"><div className="lab-row lab-head"><b>التحليل<br/>Investigation</b><b>النتيجة<br/>Examination</b><b>التاريخ<br/>Date DD/MM/YY</b></div>
       {investigations.map(([en, ar]) => {
         const entries = labs.filter((lab) => lab.investigation === en);
+        const docs = files.filter((f) => (f.tests || []).includes(en));
         return <div className="lab-row" key={en}><strong>{en}<small>{ar}</small></strong>
-          <span>{entries.length ? entries.map((entry) => <em key={entry.id}>{entry.examination}</em>) : <i>لم تُسجل نتيجة<br/>Not entered yet</i>}</span>
-          <time>{entries.length ? entries.map((entry) => <em key={entry.id}>{formatDate(entry.resultDate)}</em>) : "—"}</time></div>;
+          <span>{entries.map((entry) => <em key={entry.id}>{entry.examination}</em>)}{docs.map((f) => <a key={f.id} className="lab-doc" href={`/api/attachments?id=${f.id}`} target="_blank" rel="noopener noreferrer">عرض النتيجة ({f.contentType === "application/pdf" ? "PDF" : "صورة"})</a>)}{!entries.length && !docs.length && <i>لم تُسجل نتيجة<br/>Not entered yet</i>}</span>
+          <time>{entries.length || docs.length ? <>{entries.map((entry) => <em key={entry.id}>{formatDate(entry.resultDate)}</em>)}{docs.map((f) => <em key={f.id}>{f.resultDate ? formatDate(f.resultDate) : "—"}</em>)}</> : "—"}</time></div>;
       })}
     </div>
   </section>;

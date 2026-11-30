@@ -226,3 +226,11 @@ button.kpi { cursor:pointer; } button.kpi:hover { background:#faf6fb; }
 .file-list a span { background:#59326f; color:#fff; border-radius:6px; padding:1px 7px; font-size:.7rem; font-weight:600; }
 .file-list a em { font-style:normal; color:#8a7a95; font-size:.75rem; }
 .upload-form { grid-template-columns:1fr auto !important; }
+.test-picker { border:1px solid #e0d2e6; border-radius:14px; padding:10px 14px; background:#fff; grid-column:1/-1; }
+.test-picker legend { font-size:.85rem; color:#59326f; padding:0 6px; }
+.test-picker > div { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:6px 14px; }
+.test-picker label { display:flex; align-items:center; gap:8px; font-size:.85rem; cursor:pointer; }
+.test-picker label span { display:flex; flex-direction:column; direction:ltr; text-align:left; } .test-picker label small { color:#8a7a95; direction:rtl; }
+.file-tests { font-weight:500; color:#59326f; font-size:.75rem; direction:ltr; }
+.lab-doc { color:#59326f; font-weight:600; text-decoration:underline; padding:4px 0; }
+.upload-form { grid-template-columns:2fr 1fr auto !important; } .upload-form .test-picker { grid-column:1/-1; order:3; } .upload-form .primary { grid-column:1/-1; order:4; justify-self:start; }
