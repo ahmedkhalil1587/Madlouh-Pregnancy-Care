@@ -10,6 +10,9 @@ database_id = "bfa42154-f119-49af-808d-31a2861d6be4"
 
 # متغيرات غير سرية — يمكن أن تبقى هنا في wrangler.toml
 [vars]
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "madlouh-pregnancy-files"
 OTP_FROM_EMAIL = "مجمع المدلوح الطبي <no-reply@madlouh.com.sa>"
 ALLOWED_DOCTOR_EMAIL_DOMAIN = "madlouh.com.sa"
 

@@ -1,12 +1,13 @@
-import { getD1 } from "@/db/raw";
 import { getSessionUser } from "@/app/auth";
 
 export async function currentAppUser() {
   const auth = await getSessionUser();
-  if (!auth) return { auth: null, app: null };
-  const app = await getD1().prepare("SELECT auth_user_id as authUserId, email, display_name as displayName, role FROM users WHERE auth_user_id = ?")
-    .bind(auth.userId).first<{ authUserId: string; email: string; displayName: string; role: "doctor" }>();
+  const app = auth ? { authUserId: auth.userId, email: auth.email, displayName: auth.displayName, role: auth.role } : null;
   return { auth, app };
+}
+export async function requireAdmin() {
+  const auth = await getSessionUser();
+  return auth && auth.role === "admin" ? auth : null;
 }
 export function jsonError(message: string, status = 400) { return Response.json({ error: message }, { status }); }
 export function clean(value: unknown, max = 2000) { return typeof value === "string" ? value.trim().slice(0, max) : ""; }

@@ -5,9 +5,21 @@ export const users = sqliteTable("users", {
   authUserId: text("auth_user_id").notNull(),
   email: text("email").notNull(),
   displayName: text("display_name").notNull(),
-  role: text("role", { enum: ["doctor", "patient"] }).notNull(),
+  role: text("role", { enum: ["admin", "doctor", "patient"] }).notNull(),
+  status: text("status", { enum: ["active", "pending", "suspended"] }).notNull().default("active"),
+  sessionVersion: integer("session_version").notNull().default(0),
+  lastLoginAt: text("last_login_at"),
   createdAt: text("created_at").notNull(),
 }, (table) => [uniqueIndex("idx_users_auth_user_id").on(table.authUserId)]);
+
+export const adminAudit = sqliteTable("admin_audit", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  actor: text("actor").notNull(),
+  action: text("action").notNull(),
+  target: text("target").notNull(),
+  detail: text("detail").notNull().default(""),
+  createdAt: text("created_at").notNull(),
+}, (table) => [index("idx_admin_audit_created").on(table.createdAt)]);
 
 export const pregnancies = sqliteTable("pregnancies", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -23,6 +35,7 @@ export const pregnancies = sqliteTable("pregnancies", {
   pastSurgicalHistory: text("past_surgical_history").notNull().default(""),
   lastMenstrualPeriod: text("last_menstrual_period").notNull(), estimatedDueDate: text("estimated_due_date").notNull(),
   fetusCount: integer("fetus_count").notNull().default(1), pregnancyRisk: text("pregnancy_risk").notNull().default("منخفض"),
+  packageCode: text("package_code"),
   doctorUserId: text("doctor_user_id").notNull(), patientUserId: text("patient_user_id"), inviteCode: text("invite_code").notNull(),
   createdAt: text("created_at").notNull(),
 }, (table) => [
@@ -62,3 +75,15 @@ export const labResults = sqliteTable("lab_results", {
   createdBy: text("created_by").notNull(),
   createdAt: text("created_at").notNull(),
 }, (table) => [index("idx_lab_results_pregnancy_date").on(table.pregnancyId, table.resultDate)]);
+
+export const packages = sqliteTable("packages", {
+  code: text("code").primaryKey(), nameAr: text("name_ar").notNull(), nameEn: text("name_en").notNull(),
+  price: integer("price").notNull(), sortOrder: integer("sort_order").notNull().default(0),
+});
+export const packageItems = sqliteTable("package_items", {
+  packageCode: text("package_code").notNull(), serviceCode: text("service_code").notNull(), name: text("name").notNull(),
+  qty: integer("qty").notNull(), unitPrice: integer("unit_price").notNull(), sortOrder: integer("sort_order").notNull().default(0),
+});
+export const visitServices = sqliteTable("visit_services", {
+  visitId: integer("visit_id").notNull(), serviceCode: text("service_code").notNull(),
+});

@@ -2,10 +2,10 @@ declare namespace Cloudflare {
   interface Env {
     DB?: D1Database;
     BUCKET?: R2Bucket;
-    SETUP_CODE?: string;
     SESSION_SECRET?: string;
-    OTP_GATEWAY_URL?: string;
-    OTP_GATEWAY_API_KEY?: string;
+    RESEND_API_KEY?: string;
+    OTP_FROM_EMAIL?: string;
+    ADMIN_EMAILS?: string;
     ALLOWED_DOCTOR_EMAIL_DOMAIN?: string;
   }
 }

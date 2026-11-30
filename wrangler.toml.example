@@ -1,5 +1,5 @@
 name = "madlouh-pregnancy-care"
-main = "dist/server/index.js"
+main = "vinext/server/fetch-handler"
 compatibility_date = "2026-09-15"
 compatibility_flags = ["nodejs_compat"]
 
@@ -8,12 +8,16 @@ binding = "DB"
 database_name = "madlouh-pregnancy-db"
 database_id = "REPLACE_WITH_YOUR_CLOUDFLARE_D1_DATABASE_ID"
 
-# متغيرات غير سرية — يمكن أن تبقى هنا في wrangler.toml
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "madlouh-pregnancy-files"
+
+# متغيرات غير سرية
 [vars]
-OTP_GATEWAY_URL = "https://madlouh.com.sa/otp-api/send.php"
+OTP_FROM_EMAIL = "مجمع المدلوح الطبي <no-reply@madlouh.com.sa>"
 ALLOWED_DOCTOR_EMAIL_DOMAIN = "madlouh.com.sa"
 
-# أسرار — لا تُكتب هنا أبدًا؛ تُضبط عبر:
-#   wrangler secret put SETUP_CODE
-#   wrangler secret put SESSION_SECRET
-#   wrangler secret put OTP_GATEWAY_API_KEY
+# أسرار — لا تُكتب هنا أبدًا؛ تُضبط عبر wrangler secret put:
+#   SESSION_SECRET   مفتاح توقيع الجلسة
+#   RESEND_API_KEY   مفتاح Resend
+#   ADMIN_EMAILS     إيميلات الأدمن مفصولة بفاصلة (مثال: it@madlouh.com.sa)
